@@ -17,9 +17,9 @@ A home server or small lab collects containers quickly. Each web UI sits on its 
 - Automatic scan on a schedule, plus a Refresh button.
 - Platforms: `linux/amd64` and `linux/arm64`.
 
-## Supported setups
+## Tested setup
 
-DockAccess currently reads containers from two sources:
+**Requirements:** DockAccess currently reads containers from two sources:
 
 - **TrueNAS SCALE API** (optional): **currently the only supported NAS system is TrueNAS SCALE, in the tested version `27.0.0-RC.1`.** Other versions have not been tested. There is no API integration for other NAS software yet; it is on the [TODO list](#todo-list).
 - **Docker socket**: the host's `/var/run/docker.sock`, preferably through a read-only socket proxy (recommended, used in the examples below). Direct access to the mounted socket file is also possible with `DOCKER_PROXY_URL=unix:///var/run/docker.sock`.
