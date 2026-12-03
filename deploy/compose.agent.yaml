@@ -1,0 +1,76 @@
+# DockAccess AGENT as a Dockge stack (stack name: dockaccess-agent). Install it on every OTHER computer you want to see
+# on the main DockAccess page. The agent has no page of its own: it only answers the main DockAccess with its container list.
+# Stack folder: <your docker folder>/dockaccess-agent  (this file as compose.yaml, the stack .env beside it).
+# All variable values live in the stack .env (Dockge ENV editor). Template: deploy/env.agent.example.
+# Fixed in this file on purpose (not user settings): DASHBOARD_MODE=agent and PORT=8890 (the port inside the container).
+# Defaults written as ${NAME:-x} here: DASHBOARD_HOST_ID, SCHEDULER_INTERVAL_HOURS, TRUENAS_* (optional values).
+#
+# Two services:
+#   agent        DockAccess in agent mode (DASHBOARD_MODE=agent). Answers GET /api/entries on port 8890, plain HTTP.
+#   docker-proxy wollomatic/socket-proxy: lets the agent LIST containers (GET /containers/json) and nothing else.
+services:
+  agent:
+    image: mikealmogy/dockaccess:${DASHBOARD_IMAGE_TAG:?set DASHBOARD_IMAGE_TAG in .env}
+    container_name: dockaccess-agent
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      DASHBOARD_MODE: agent
+      PORT: "8890"
+      DOCKER_PROXY_URL: ${DOCKER_PROXY_URL:?set DOCKER_PROXY_URL in .env}
+      DASHBOARD_HOST: ${DASHBOARD_HOST:?set DASHBOARD_HOST in .env}
+      DASHBOARD_HOST_ID: ${DASHBOARD_HOST_ID:-agent}
+      AGENT_TOKEN: ${AGENT_TOKEN:-}
+      TRUENAS_WS_URL: ${TRUENAS_WS_URL:-}
+      TRUENAS_API_KEY: ${TRUENAS_API_KEY:-}
+      SCHEDULER_INTERVAL_HOURS: ${SCHEDULER_INTERVAL_HOURS:-24}
+    ports:
+      - "${AGENT_PORT:?set AGENT_PORT in .env}:8890"
+    volumes:
+      - ./data:/data
+    networks:
+      - default
+      - internal
+    depends_on:
+      - docker-proxy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8890), 2)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  docker-proxy:
+    image: wollomatic/socket-proxy:${DOCKER_PROXY_IMAGE_TAG:?set DOCKER_PROXY_IMAGE_TAG in .env}
+    container_name: dockaccess-agent-proxy
+    restart: unless-stopped
+    user: "65534:${DOCKER_GID:?set DOCKER_GID in .env}"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Only GET /containers/json is allowed (the list). Only the agent container may talk to the proxy.
+    command:
+      - "-listenip=0.0.0.0"
+      - "-allowfrom=dockaccess-agent"
+      - "-allowGET=(/v1\\..{1,2})?/containers/json"
+      - "-loglevel=info"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - internal
+
+networks:
+  internal:
+    internal: true

@@ -1,0 +1,80 @@
+# DockAccess as a Dockge stack (stack name: dockaccess).
+# Stack folder: /path/to/stacks/dockaccess  (this file as compose.yaml, the stack .env beside it).
+# All variable values live in the stack .env (Dockge ENV editor). Template: deploy/env.example.
+# Defaults written as ${NAME:-x} here are only for optional values (DASHBOARD_SERVER_NAME, TRUENAS_*, passwords, SCHEDULER_INTERVAL_HOURS).
+#
+# Other computers are added on the page (Edit, Servers). Their agent tokens are variables AGENT_TOKEN_<SERVER ID> in .env.
+#
+# Two services:
+#   dashboard    the web page. Reads the TrueNAS API and, through docker-proxy, the container list.
+#   docker-proxy wollomatic/socket-proxy: lets the dashboard LIST containers (GET /containers/json) and nothing else.
+#                It sits on an internal network only, publishes no port, and the dashboard never touches docker.sock.
+services:
+  dashboard:
+    image: mikealmogy/dockaccess:${DASHBOARD_IMAGE_TAG:?set DASHBOARD_IMAGE_TAG in .env}
+    container_name: dockaccess
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    # Passes the whole stack .env into the container, so AGENT_TOKEN_<SERVER ID> variables of other servers arrive too.
+    env_file:
+      - .env
+    environment:
+      DASHBOARD_SERVER_NAME: ${DASHBOARD_SERVER_NAME:-This server}
+      TRUENAS_WS_URL: ${TRUENAS_WS_URL:-}
+      TRUENAS_API_KEY: ${TRUENAS_API_KEY:-}
+      DOCKER_PROXY_URL: ${DOCKER_PROXY_URL:?set DOCKER_PROXY_URL in .env}
+      DASHBOARD_HOST: ${DASHBOARD_HOST:?set DASHBOARD_HOST in .env}
+      DASHBOARD_VIEW_PASSWORD: ${DASHBOARD_VIEW_PASSWORD:-}
+      DASHBOARD_EDIT_PASSWORD: ${DASHBOARD_EDIT_PASSWORD:-}
+      SCHEDULER_INTERVAL_HOURS: ${SCHEDULER_INTERVAL_HOURS:-24}
+    ports:
+      - "${DASHBOARD_PORT:?set DASHBOARD_PORT in .env}:8080"
+    volumes:
+      - ./data:/data
+    networks:
+      - default
+      - internal
+    depends_on:
+      - docker-proxy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 2)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  docker-proxy:
+    image: wollomatic/socket-proxy:${DOCKER_PROXY_IMAGE_TAG:?set DOCKER_PROXY_IMAGE_TAG in .env}
+    container_name: dockaccess-docker-proxy
+    restart: unless-stopped
+    user: "65534:${DOCKER_GID:?set DOCKER_GID in .env}"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Only GET /containers/json is allowed (the list). Inspect, images, volumes and every POST are refused.
+    # Only the dashboard container may talk to the proxy.
+    command:
+      - "-listenip=0.0.0.0"
+      - "-allowfrom=dockaccess"
+      - "-allowGET=(/v1\\..{1,2})?/containers/json"
+      - "-loglevel=info"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - internal
+
+networks:
+  internal:
+    internal: true

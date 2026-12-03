@@ -1,0 +1,8 @@
+# Local test only: builds the image from this project instead of pulling it.
+# Run from the project folder:
+#   sudo docker compose --env-file <test env file> -f deploy/compose.yaml -f deploy/compose.dev.yaml -p dashtest up -d --build
+# Not used on the NAS stack.
+services:
+  dashboard:
+    build:
+      context: ..

@@ -1,0 +1,6 @@
+.aider*
+.env
+deploy/.env
+data/dashboard_*.json
+data/dashboard_*.corrupt-*
+deploy/data/
